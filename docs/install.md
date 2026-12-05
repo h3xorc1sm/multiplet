@@ -140,3 +140,15 @@ Each step of `install.sh` is a few commands and can be run separately; the scrip
 reference. [node/docs/operations.md](../node/docs/operations.md) covers the node in depth:
 requirements, every `platform.json` key, services, deploying changes, disk quotas, networking
 and recovery.
+
+### Evaluate a golden image on a disposable VM
+
+Run the **Evaluate the golden guest image** Actions workflow in the evaluation fork at the revision under review. GitHub provides clean Ubuntu 24.04 VMs for the build and for the download check. No node login or device passthrough from the operator's workstation is needed. A privileged chroot runs inside the build VM. GitHub discards each runner after its job, including on failure.
+
+Use an export only after both jobs pass. The artifact contains the compressed ext4 image, tool and package inventories, and SHA-256 checksums, with one day of retention. To check a downloaded artifact from its directory:
+
+```sh
+set -e
+sha256sum --check SHA256SUMS
+zstd -dc golden.ext4.zst | sha256sum --check golden.ext4.sha256
+```

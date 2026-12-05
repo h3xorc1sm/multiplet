@@ -1,0 +1,61 @@
+name: Evaluate the golden guest image
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/evaluate-golden-image.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build on the disposable runner VM
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends debootstrap e2fsprogs zstd
+          sudo images/build-golden.sh "$RUNNER_TEMP/golden.ext4"
+          sudo chown "$(id -u):$(id -g)" "$RUNNER_TEMP/golden.ext4"
+      - name: Check the filesystem and collect the image and inventories
+        run: |
+          set -euo pipefail
+          image="$RUNNER_TEMP/golden.ext4"
+          sudo e2fsck -fn "$image"
+          mkdir "$RUNNER_TEMP/export"
+          cd "$RUNNER_TEMP/export"
+          for file in /etc/agent/versions.txt /etc/agent-py-freeze.txt; do
+            sudo debugfs -R "cat $file" "$image" > "${file##*/}"
+            test -s "${file##*/}"
+          done
+          zstd -T2 -3 -c "$image" > golden.ext4.zst
+          sha256sum < "$image" > golden.ext4.sha256
+          sha256sum golden.ext4.zst versions.txt agent-py-freeze.txt > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: golden-evaluation
+          path: ${{ runner.temp }}/export/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  verify-export:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: golden-evaluation
+          path: export
+      - name: Verify the downloaded payload and uncompressed image
+        working-directory: export
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS
+          zstd -dc golden.ext4.zst | sha256sum --check golden.ext4.sha256
