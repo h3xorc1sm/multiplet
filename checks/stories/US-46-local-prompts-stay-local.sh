@@ -3,13 +3,24 @@
 # scope: open
 # timeout: 1200
 source "$(dirname "$0")/lib.sh"
-# Needs a single machine with only a local endpoint (STORY_LOCAL_MODEL) and root to record the
-# host's outbound traffic (STORY_NODE_SHELL, with tcpdump on the node).
-is_hosted && skip "needs a single machine with a local model endpoint; this endpoint is a hosted service"
-node_root || skip "recording the host's outbound traffic needs root on the node (STORY_NODE_SHELL)"
-[[ -n ${STORY_LOCAL_MODEL:-} ]] || skip "needs STORY_LOCAL_MODEL, a model served on this machine or network"
+# Run the node and a local model fixture in a dedicated VM or network namespace.
+is_hosted && skip "needs a self-hosted node"
+node_root || skip "needs STORY_NODE_SHELL in the isolated node's network namespace"
+[[ ${STORY_ISOLATED_NODE:-0} == 1 ]] || skip "needs a dedicated test VM or network namespace"
+[[ -n ${STORY_LOCAL_MODEL:-} && -n ${STORY_LOCAL_MODEL_DEST:-} ]] || skip "set STORY_LOCAL_MODEL and STORY_LOCAL_MODEL_DEST (tcp/IP/PORT)"
+on_node "command -v python3 && command -v nft" >/dev/null || skip "destination observation needs python3 and nft on the test node"
+table=mplocal_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+read -ra services <<< "${STORY_LOCAL_SUPPORT_DESTS:-}"
+observer() {
+  local args
+  printf -v args ' %q' "$@"
+  on_node "python3 -$args <<'OBSERVE_PY'
+$(cat "$STORIES_DIR/fixtures/local_destinations.py")
+OBSERVE_PY"
+}
+observer start "$table" "$STORY_LOCAL_MODEL_DEST" "${services[@]}" || fail "could not install destination observation"
+trap 'observer stop "$table" || echo "could not remove observation table $table" >&2; cleanup' EXIT
 canary="mplocal$RANDOM$RANDOM"
-on_node "timeout 300 tcpdump -i any -w /tmp/story-us46.pcap 'not net 10.0.0.0/8 and not net 127.0.0.0/8 and not net 100.64.0.0/10' >/dev/null 2>&1 &" || fail "could not start tcpdump"
 cat >"$TMP/f.yaml" <<YAML
 apiVersion: fleet/v1
 kind: Fleet
@@ -25,7 +36,9 @@ YAML
 launch_running "$TMP/f.yaml" local
 wait_outbox "$FLEET" "(.text // \"\" | test(\"$canary\"))" 240 && ok "the fleet ran on the local model" || bad "the local-model fleet did not publish"
 sleep 60
-hits=$(on_node "tcpdump -A -r /tmp/story-us46.pcap 2>/dev/null | grep -c $canary")
-((hits == 0)) && ok "the canary is in no outbound packet" || bad "the canary appears in $hits outbound packets"
-gap "listing every outbound destination against the configured endpoint is not scripted yet"
+if observer check "$table" "$STORY_LOCAL_MODEL_DEST" "${services[@]}"; then
+  ok "model traffic observed and every outbound destination was declared"
+else
+  bad "outbound destination observation failed"
+fi
 finish

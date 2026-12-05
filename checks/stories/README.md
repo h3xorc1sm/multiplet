@@ -146,3 +146,11 @@ finish
 | SR-07 | No Python or other interpreter in the product | system |
 | SR-08 | Live upgrade | system |
 | SR-09 | Durability and visible failure | system |
+
+US-46 observes outbound connections on a dedicated local test node. Set `STORY_ISOLATED_NODE=1` and point `STORY_NODE_SHELL` at the network namespace of the runtime. Configure `STORY_LOCAL_MODEL` to use a local model fixture, and set `STORY_LOCAL_MODEL_DEST` to its literal destination, for example `tcp/127.0.0.1/9100`. List any required supporting services as space-separated `tcp/IP/PORT` or `udp/IP/PORT` entries in `STORY_LOCAL_SUPPORT_DESTS`. The observer counts outgoing IP traffic including existing connections and excludes reply-direction traffic. Each run uses a temporary nftables table that observes traffic without changing its disposition.
+
+To exercise the observer locally with an HTTP model fixture and an unexpected, certificate-verified TLS connection, run from the repository root:
+
+```sh
+unshare -Urn sh -ec 'ip link set lo up; python3 checks/stories/fixtures/test_local_destinations.py'
+```
