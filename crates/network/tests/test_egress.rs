@@ -251,6 +251,28 @@ fn test_request_records_omit_content_by_default() {
 }
 
 #[test]
+fn request_log_drops_query_on_success_and_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut log = EgressLog::new(dir.path(), "fleetuid", false).unwrap();
+    for status in [Some(200), None] {
+        let fields = RequestFields {
+            url: "https://example.com/file%3Fname?signature=dummy-marker".into(),
+            status,
+            error: status.is_none().then(|| "connection refused".into()),
+            ..request("GET", 200, 0, 0)
+        };
+        log.write_request(&fields, None, None, None).unwrap();
+        assert!(fields.url.ends_with("signature=dummy-marker"));
+    }
+    let records = lines(dir.path(), egress::REQUEST_LOG);
+    assert_eq!(records.len(), 2);
+    for row in records {
+        assert_eq!(row["url"], "https://example.com/file%3Fname");
+        assert!(!row.to_string().contains("dummy-marker"));
+    }
+}
+
+#[test]
 fn test_request_content_is_stored_only_when_toggled() {
     let dir = tempfile::tempdir().unwrap();
     let mut log = EgressLog::new(dir.path(), "fleetuid", true).unwrap();

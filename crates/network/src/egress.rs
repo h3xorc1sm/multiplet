@@ -414,6 +414,10 @@ impl EgressLog {
             content: None,
             content_omitted: None,
         };
+        // Query parameters may be short-lived credentials. Only the log copy is changed.
+        if let Some(end) = record.fields.url.find(['?', '#']) {
+            record.fields.url.truncate(end);
+        }
         record.fields.error = record.fields.error.filter(|error| !error.is_empty());
         if capture_content.unwrap_or(self.capture_content)
             && (request_body.is_some() || response_body.is_some())
