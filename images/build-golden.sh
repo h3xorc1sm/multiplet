@@ -2,7 +2,7 @@
 # Build the golden agent root image (platform.json goldenImage): Ubuntu 24.04 with the
 # agents' toolchain. Every fleet image is a reflink copy of it with that fleet's key.
 #   sudo images/build-golden.sh OUT.ext4      (about 6 minutes; needs debootstrap and internet)
-# Not byte-reproducible (apt packages and Python/Rust registries resolve live), but
+# Not byte-reproducible (apt packages and the Rust toolchain still resolve live), but
 # Node 24, bun, uv and rustup-init are pinned releases verified by SHA-256;
 # /etc/agent/versions.txt in the image records them.
 set -euo pipefail
@@ -123,13 +123,11 @@ uv --version
 '
 
 log "python venv"
+install -m 0644 "$SRC/requirements.txt" "$MNT/tmp/agent-requirements.txt"
 chroot "$MNT" bash -lc '
 set -euo pipefail
 uv venv /opt/agent-py --python /usr/bin/python3
-uv pip install --python /opt/agent-py/bin/python \
-  requests httpx pydantic pyyaml rich typer pytest pytest-asyncio \
-  beautifulsoup4 lxml pillow numpy ipython aiohttp tenacity orjson \
-  python-dotenv jinja2 click fastapi uvicorn
+uv pip install --python /opt/agent-py/bin/python --require-hashes --only-binary :all: -r /tmp/agent-requirements.txt
 uv pip freeze --python /opt/agent-py/bin/python > /etc/agent-py-freeze.txt
 '
 
